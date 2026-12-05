@@ -1,0 +1,42 @@
+{
+  "name": "ats-backend-api",
+  "version": "1.0.0",
+  "description": "RESTful Applicant Tracking System (ATS) backend API built with Node.js, Express.js, and MongoDB (Mongoose) featuring bcrypt hashing, HTTP-only cookies, and RBAC.",
+  "keywords": [
+    "nodejs",
+    "express",
+    "mongodb",
+    "mongoose",
+    "rest-api",
+    "backend",
+    "jwt-authentication",
+    "rbac",
+    "bcrypt",
+    "applicant-tracking-system"
+  ],
+  "homepage": "https://github.com/L1S24BSSE0071/ats-backend-api#readme",
+  "bugs": {
+    "url": "https://github.com/L1S24BSSE0071/ats-backend-api/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/L1S24BSSE0071/ats-backend-api.git"
+  },
+  "license": "MIT",
+  "author": "Zohaib Akmal & Zunaira Sadiq",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "dev": "nodemon index.js",
+    "start": "node index.js",
+    "test": "npm run dev"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mongoose": "^9.13.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11"
+  }
+}
