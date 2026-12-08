@@ -1,7 +1,5 @@
 function requestLogger(req, res, next) {
-    console.log('Request received:');
-    console.log(`Timestamp: ${new Date().toISOString()}`);
-    console.log(`Request Method: ${req.method}, Request URL: ${req.url}`);
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
     next();
 }
 

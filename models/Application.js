@@ -11,17 +11,17 @@ const applicationSchema = new mongoose.Schema({
         ref: 'User',
         required: false
     },
-    applicationName: {
+    applicantName: {
         type: String,
-        required: [true, "Application name is required"],
+        required: [true, "Applicant name is required"],
         trim: true,
-        minLength: 3,
-        maxLength: 60
+        minlength: 3,
+        maxlength: 60
     },
     coverNote: {
         type: String,
         trim: true,
-        maxLength: 1000,
+        maxlength: 1000,
         default: ''
     },
     resumeLink: {
