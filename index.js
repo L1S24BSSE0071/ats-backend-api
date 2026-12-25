@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const cors = require('cors');
 const connectDB = require('./db');
 const requestLogger = require('./middleware/logger');
 const Application = require('./models/Application');
@@ -11,6 +12,7 @@ const app = express();
 connectDB();
 
 app.use(express.json());
+app.use(cors());
 app.use(requestLogger);
 
 // 1. JOB ENDPOINTS (/api/jobs)
@@ -18,6 +20,17 @@ app.use(requestLogger);
 // Create a new job
 app.post('/api/jobs', async (req, res) => {
     try {
+        const recruiterId = req.body.recruiterId;
+        if (!recruiterId) {
+            return res.status(400).json({ success: false, message: 'Recruiter ID is required' });
+        }
+        const recruiter = await User.findById(recruiterId);
+        if (!recruiter) {
+            return res.status(404).json({ success: false, message: 'Recruiter not found' });
+        }
+        if (recruiter.role !== 'recruiter' && recruiter.role !== 'admin') {
+            return res.status(403).json({ success: false, message: 'Only recruiters or admins can create jobs' });
+        }
         const job = new Job(req.body);
         if (job.salaryMin !== undefined && job.salaryMax !== undefined && job.salaryMax < job.salaryMin) {
             return res.status(400).json({ success: false, message: 'salaryMax must be greater than or equal to salaryMin' });
@@ -25,6 +38,9 @@ app.post('/api/jobs', async (req, res) => {
         const savedJob = await job.save();
         return res.status(201).json({ success: true, data: savedJob });
     } catch (err) {
+        if (err.name === 'CastError') {
+            return res.status(400).json({ success: false, message: 'Invalid recruiter ID format' });
+        }
         if (err.name === 'ValidationError') {
             return res.status(400).json({ success: false, message: err.message });
         }
@@ -43,7 +59,10 @@ app.get('/api/jobs', async (req, res) => {
         const skip = (page - 1) * limit;
         const total = await Job.countDocuments();
         const totalPages = Math.ceil(total / limit);
-        const jobs = await Job.find().sort({ createdAt: -1 }).skip(skip).limit(limit);
+        const jobs = await Job.find()
+            .sort({ createdAt: -1 })
+            .skip(skip).limit(limit)
+            .populate('recruiterId', 'name email -_id');
         return res.status(200).json({
             success: true,
             total: total,
@@ -73,9 +92,9 @@ app.get('/api/jobs/search', async (req, res) => {
         if (!title || title.trim() === '') {
             return res.status(400).json({ success: false, message: 'Title query parameter is required' });
         }
-        const jobs = await Job.find({
-            title: { $regex: title.trim(), $options: 'i' }
-        }).sort({ createdAt: -1 });
+        const jobs = await Job.find({ title: { $regex: title.trim(), $options: 'i' } })
+            .sort({ createdAt: -1 })
+            .populate('recruiterId', 'name email -_id');
         if (jobs.length === 0) {
             return res.status(404).json({ success: false, message: 'No jobs found matching the title' });
         }
@@ -108,7 +127,9 @@ app.get('/api/jobs/filter', async (req, res) => {
             }
             filter.isOpen = isOpen === 'true';
         }
-        const jobs = await Job.find(filter).sort({ createdAt: -1 });
+        const jobs = await Job.find(filter)
+            .sort({ createdAt: -1 })
+            .populate('recruiterId', 'name email -_id');
         if (jobs.length === 0) {
             return res.status(404).json({ success: false, message: 'No jobs found matching the filter criteria' });
         }
@@ -122,9 +143,9 @@ app.get('/api/jobs/filter', async (req, res) => {
 app.get('/api/jobs/city/:city', async (req, res) => {
     try {
         const city = req.params.city;
-        const jobs = await Job.find({
-            city: { $regex: '^' + city.trim() + '$', $options: 'i' }
-        }).sort({ createdAt: -1 });
+        const jobs = await Job.find({ city: { $regex: '^' + city.trim() + '$', $options: 'i' } })
+            .sort({ createdAt: -1 })
+            .populate('recruiterId', 'name email -_id');
         if (jobs.length === 0) {
             return res.status(404).json({ success: false, message: 'No jobs found in the specified city' });
         }
@@ -137,7 +158,8 @@ app.get('/api/jobs/city/:city', async (req, res) => {
 // Get a job by ID
 app.get('/api/jobs/:id', async (req, res) => {
     try {
-        const job = await Job.findById(req.params.id);
+        const job = await Job.findById(req.params.id)
+            .populate('recruiterId', 'name email role');
         if (!job) {
             return res.status(404).json({ success: false, message: 'Job not found' });
         }
@@ -200,9 +222,12 @@ app.delete('/api/jobs/:id', async (req, res) => {
 // Create a new application
 app.post('/api/applications', async (req, res) => {
     try {
-        const { jobId, applicantName } = req.body;
+        const { jobId, candidateId } = req.body;
         if (!jobId) {
             return res.status(400).json({ success: false, message: 'Job ID is required' });
+        }
+        if (!candidateId) {
+            return res.status(400).json({ success: false, message: 'Candidate ID is required' });
         }
         const job = await Job.findById(jobId);
         if (!job) {
@@ -211,21 +236,26 @@ app.post('/api/applications', async (req, res) => {
         if (job.isOpen === false) {
             return res.status(400).json({ success: false, message: 'Job is closed' });
         }
-        if (applicantName) {
-            const duplicateApplicant = await Application.findOne({
-                jobId: jobId,
-                applicantName: applicantName.trim()
-            });
-            if (duplicateApplicant) {
-                return res.status(409).json({ success: false, message: 'Conflict! You have already applied for this job' });
-            }
+        const candidate = await User.findById(candidateId);
+        if (!candidate) {
+            return res.status(404).json({ success: false, message: 'Candidate not found' });
+        }
+        if (candidate.role !== 'candidate') {
+            return res.status(403).json({ success: false, message: 'Only candidates can apply for jobs' });
+        }
+        const duplicateApplicant = await Application.findOne({
+            jobId: jobId,
+            candidateId: candidateId
+        });
+        if (duplicateApplicant) {
+            return res.status(409).json({ success: false, message: 'Conflict! You have already applied for this job' });
         }
         const application = new Application(req.body);
         const savedApplication = await application.save();
         return res.status(201).json({ success: true, data: savedApplication });
     } catch (err) {
         if (err.name === 'CastError') {
-            return res.status(400).json({ success: false, message: 'Invalid job ID format' });
+            return res.status(400).json({ success: false, message: 'Invalid job ID or candidate ID format' });
         }
         if (err.name === 'ValidationError') {
             return res.status(400).json({ success: false, message: err.message });
@@ -239,13 +269,18 @@ app.get('/api/applications', async (req, res) => {
     try {
         const applicationStatus = req.query.status;
         if (applicationStatus) {
-            const applications = await Application.find({ status: applicationStatus }).sort({ createdAt: -1 });
+            const applications = await Application.find({ status: applicationStatus })
+                .sort({ createdAt: -1 })
+                .populate('jobId', 'title company city jobType')
+                .populate('candidateId', 'name email');
             if (applications.length === 0) {
                 return res.status(404).json({ success: false, message: 'No applications found with the specified status' });
             }
             return res.status(200).json({ success: true, data: applications });
         }
-        const applications = await Application.find().sort({ createdAt: -1 });
+        const applications = await Application.find().sort({
+            createdAt: -1
+        }).populate('jobId', 'title company city jobType').populate('candidateId', 'name email');
         return res.status(200).json({ success: true, data: applications });
     } catch (err) {
         return res.status(500).json({ success: false, message: err.message || 'Internal Server Error' });
@@ -255,7 +290,10 @@ app.get('/api/applications', async (req, res) => {
 // Get applications by job ID
 app.get('/api/applications/job/:jobId', async (req, res) => {
     try {
-        const applications = await Application.find({ jobId: req.params.jobId }).sort({ createdAt: -1 });
+        const applications = await Application.find({ jobId: req.params.jobId })
+            .sort({ createdAt: -1 })
+            .populate('jobId', 'title company city jobType')
+            .populate('candidateId', 'name email');
         if (applications.length === 0) {
             return res.status(404).json({ success: false, message: 'No applications found for the specified job' });
         }
@@ -271,7 +309,9 @@ app.get('/api/applications/job/:jobId', async (req, res) => {
 // Get an application by ID
 app.get('/api/applications/:id', async (req, res) => {
     try {
-        const application = await Application.findById(req.params.id);
+        const application = await Application.findById(req.params.id)
+            .populate('jobId', 'title company city salaryMin salaryMax isOpen')
+            .populate('candidateId', 'name email role');
         if (!application) {
             return res.status(404).json({ success: false, message: 'Application not found' });
         }
