@@ -9,7 +9,7 @@ const applicationSchema = new mongoose.Schema({
     candidateId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required: false
+        required: [true, "Candidate ID is required"]
     },
     applicantName: {
         type: String,

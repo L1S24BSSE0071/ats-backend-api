@@ -49,7 +49,7 @@ const jobSchema = new mongoose.Schema({
     recruiterId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required: false
+        required: [true, "Recruiter ID is required"]
     }
 }, { timestamps: true });
 

@@ -92,9 +92,13 @@ app.get('/api/jobs/search', async (req, res) => {
         if (!title || title.trim() === '') {
             return res.status(400).json({ success: false, message: 'Title query parameter is required' });
         }
-        const jobs = await Job.find({ title: { $regex: title.trim(), $options: 'i' } })
+        const allJobs = await Job.find()
             .sort({ createdAt: -1 })
             .populate('recruiterId', 'name email -_id');
+        const searchTerm = title.trim().toLowerCase();
+        const jobs = allJobs.filter((job) => {
+            return job.title.toLowerCase().includes(searchTerm);
+        });
         if (jobs.length === 0) {
             return res.status(404).json({ success: false, message: 'No jobs found matching the title' });
         }
@@ -110,10 +114,10 @@ app.get('/api/jobs/filter', async (req, res) => {
         const { city, jobType, minSalary, isOpen } = req.query;
         const filter = {};
         if (city) {
-            filter.city = { $regex: city.trim(), $options: 'i' };
+            filter.city = city.trim();
         }
         if (jobType) {
-            filter.jobType = { $regex: jobType.trim(), $options: 'i' };
+            filter.jobType = jobType.trim();
         }
         if (minSalary !== undefined) {
             if (minSalary.trim() === '' || isNaN(minSalary) || Number(minSalary) < 0) {
@@ -142,8 +146,8 @@ app.get('/api/jobs/filter', async (req, res) => {
 // Get jobs by city
 app.get('/api/jobs/city/:city', async (req, res) => {
     try {
-        const city = req.params.city;
-        const jobs = await Job.find({ city: { $regex: '^' + city.trim() + '$', $options: 'i' } })
+        const city = req.params.city.trim();
+        const jobs = await Job.find({ city: city })
             .sort({ createdAt: -1 })
             .populate('recruiterId', 'name email -_id');
         if (jobs.length === 0) {
@@ -367,6 +371,77 @@ app.delete('/api/applications/:id', async (req, res) => {
 });
 
 // 3. USER / AUTH ENDPOINTS (Phase 3 & 4)
+// Register a new user
+app.post('/api/auth/register', async (req, res) => {
+    try {
+        const { name, email, password, role } = req.body;
+        if (!name || !email || !password) {
+            return res.status(400).json({ success: false, message: 'Name, email, and password are required' });
+        }
+        if (password.length < 8) {
+            return res.status(400).json({ success: false, message: 'Password must be at least 8 characters long' });
+        }
+        if (role === 'admin') {
+            return res.status(403).json({ success: false, message: 'Admin accounts cannot be registered publicly' });
+        }
+        const normalizedEmail = email.toLowerCase().trim();
+        const existingUser = await User.findOne({ email: normalizedEmail });
+        if (existingUser) {
+            return res.status(409).json({ success: false, message: 'Email already registered' });
+        }
+        const user = await new User({
+            name,
+            email: normalizedEmail,
+            password,
+            role
+        }).save();
+        return res.status(201).json({
+            success: true, message: 'User registered successfully', data: {
+                id: user._id,
+                name: user.name,
+                email: user.email,
+                role: user.role
+            }
+        });
+    } catch (err) {
+        if (err.code === 11000) {
+            return res.status(409).json({ success: false, message: 'Email already registered' });
+        }
+        if (err.name === 'ValidationError') {
+            return res.status(400).json({ success: false, message: err.message });
+        }
+        return res.status(500).json({ success: false, message: err.message || 'Internal Server Error' });
+    }
+});
+
+// User login
+app.post('/api/auth/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+        if (!email || !password) {
+            return res.status(400).json({ success: false, message: 'Email and password are required' });
+        }
+        const user = await User.findOne({ email: email.toLowerCase().trim() });
+        if (!user) {
+            return res.status(401).json({ success: false, message: 'Invalid email or password' });
+        }
+        const isMatch = await user.comparePassword(password);
+        if (!isMatch) {
+            return res.status(401).json({ success: false, message: 'Invalid email or password' });
+        }
+        // Phase 3B: Sign JWT and attach HTTP-only cookie here.
+        return res.status(200).json({
+            success: true, message: 'Login successful', data: {
+                id: user._id,
+                name: user.name,
+                email: user.email,
+                role: user.role
+            }
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: err.message || 'Internal Server Error' });
+    }
+});
 
 // Catch-all 404 handler for unknown routes
 app.use((req, res) => {
